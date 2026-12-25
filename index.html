@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>きらきらメリーゴーランド</title>
+  <!-- A-Frame 読み込み -->
+   <!--ニックネーム　mee-->
+  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+  <!--【出典・生成AIの利用メモ】
+    ・3Dフレームワーク: A-Frame (https://aframe.io/)
+    ・素材: 基本図形と色のみ使用（外部の画像・音声・3Dモデルは未使用）。
+    ・生成AIの利用:上下運動・電球演出とタッチ切替コードの作成・調整に利用。-->
+</head>
+<body>
+  <a-scene xr-mode-ui="XRMode: xr" stats>
+    <!-- 周囲の環境（ARパススルー時は hide-on-enter-ar で隠す） -->
+    <a-entity id="environment" hide-on-enter-ar>
+      <a-sky color="#DCEEF7"></a-sky>
+      <a-light type="ambient" color="#FFF8EC" intensity="0.78"></a-light>
+      <a-light type="directional" position="3 6 4" color="#FFFDF7" intensity="0.88"></a-light>
+
+      <!-- 地面と広場 -->
+      <a-plane position="0 0 0" rotation="-90 0 0" width="24" height="24" color="#C9DFC7"></a-plane>
+      <a-circle position="0 0.005 -3.5" rotation="-90 0 0" radius="3.2" color="#EFE7D6"></a-circle>
+
+      <!-- 木々 -->
+      <a-entity position="-2.8 0 -3.5">
+        <a-cylinder position="0 0.45 0" radius="0.1" height="0.9" color="#8C6D53"></a-cylinder>
+        <a-cone position="0 1.25 0" radius-bottom="0.62" height="1.1" color="#5FA777"></a-cone>
+      </a-entity>
+      <a-entity position="2.8 0 -3.5">
+        <a-cylinder position="0 0.45 0" radius="0.1" height="0.9" color="#8C6D53"></a-cylinder>
+        <a-cone position="0 1.25 0" radius-bottom="0.62" height="1.1" color="#5FA777"></a-cone>
+      </a-entity>
+
+      <!-- まわりのキラキラ光の粒 -->
+      <a-entity id="sparkles"></a-entity>
+    </a-entity>
+
+    <!-- カメラと操作 -->
+    <a-entity id="rig" position="0 0 0">
+      <a-camera position="0 1.6 0" look-controls></a-camera>
+      <a-entity cursor="rayOrigin: mouse; fuse: false" raycaster="objects: .clickable"></a-entity>
+      <a-entity laser-controls="hand: left" raycaster="objects: .clickable; far: 12"></a-entity>
+      <a-entity laser-controls="hand: right" raycaster="objects: .clickable; far: 12"></a-entity>
+    </a-entity>
+
+    <!-- メリーゴーランド本体 -->
+    <a-entity id="carousel" position="0 0 -3.5">
+      <!-- 土台 -->
+      <a-cylinder position="0 0.12 0" radius="1.45" height="0.24" color="#E8D8C3"></a-cylinder>
+      <a-cylinder position="0 0.25 0" radius="1.38" height="0.04" color="#E06D53"></a-cylinder>
+      <!-- 土台のライト -->
+      <a-entity id="base-lights"></a-entity>
+
+      <!-- 回転する部分 -->
+      <a-entity id="carousel-pivot" position="0 0.25 0">
+        <!-- 真ん中の柱 -->
+        <a-cylinder id="carousel-core" class="clickable" position="0 0.95 0" radius="0.28" height="1.9" color="#F4B942"></a-cylinder>
+
+        <!-- 屋根 -->
+        <a-cone position="0 2.15 0" radius-bottom="1.55" height="0.65" color="#E06D53"></a-cone>
+        <a-cylinder position="0 1.82 0" radius="1.48" height="0.08" color="#FFF3B0"></a-cylinder>
+
+        <!-- てっぺんの星飾り -->
+        <a-entity id="top-star" position="0 2.62 0">
+          <a-octahedron radius="0.16" color="#FFE66D"></a-octahedron>
+          <a-octahedron rotation="0 45 0" radius="0.13" color="#FFFDF0"></a-octahedron>
+        </a-entity>
+
+        <!-- 屋根の縁の電球 -->
+        <a-entity id="roof-lights"></a-entity>
+
+        <!-- 6体の木馬-->
+        <a-entity id="horses"></a-entity>
+      </a-entity>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    AFRAME.registerComponent('carousel-controller', {
+      init: function () {
+        this.pivot = document.querySelector('#carousel-pivot');
+        this.core = document.querySelector('#carousel-core');
+        this.horsesContainer = document.querySelector('#horses');
+        this.roofLightsContainer = document.querySelector('#roof-lights');
+        this.baseLightsContainer = document.querySelector('#base-lights');
+        this.sparklesContainer = document.querySelector('#sparkles');
+        this.topStar = document.querySelector('#top-star');
+
+        this.targetSpeed = 28; // 度/秒
+        this.currentSpeed = 28;
+        this.angle = 0;
+        this.bobTime = 0;
+        this.lightTimer = 0;
+        this.lightStep = 0;
+        this.horseMovers = [];
+        this.roofBulbs = [];
+        this.baseBulbs = [];
+        this.sparkles = [];
+
+        const horseColors = ['#FF7B9C', '#68B0AB', '#9B7EDE', '#FFD166', '#6BCBFF', '#E88D67'];
+        const bulbPalette = ['#FFF7AE', '#FFB3C6', '#BDE0FE', '#FFD6A5', '#E2CFEA'];
+
+        // 6体の木馬
+        const count = 6;
+        const radius = 1.05;
+        for (let i = 0; i < count; i++) {
+          const theta = (i / count) * Math.PI * 2;
+          const x = Math.cos(theta) * radius;
+          const z = Math.sin(theta) * radius;
+
+          const slot = document.createElement('a-entity');
+          slot.setAttribute('position', `${x.toFixed(3)} 0 ${z.toFixed(3)}`);
+          slot.setAttribute('rotation', `0 ${(-theta * 180) / Math.PI + 90} 0`);
+
+          const pole = document.createElement('a-cylinder');
+          pole.setAttribute('position', '0 0.9 0');
+          pole.setAttribute('radius', '0.025');
+          pole.setAttribute('height', '1.8');
+          pole.setAttribute('color', '#FFFDF7');
+          slot.appendChild(pole);
+
+          const mover = document.createElement('a-entity');
+          mover.setAttribute('position', '0 0.65 0');
+
+          const body = document.createElement('a-box');
+          body.setAttribute('width', '0.28');
+          body.setAttribute('height', '0.22');
+          body.setAttribute('depth', '0.52');
+          body.setAttribute('color', horseColors[i % horseColors.length]);
+          mover.appendChild(body);
+
+          const head = document.createElement('a-box');
+          head.setAttribute('position', '0 0.18 0.22');
+          head.setAttribute('rotation', '-25 0 0');
+          head.setAttribute('width', '0.16');
+          head.setAttribute('height', '0.24');
+          head.setAttribute('depth', '0.18');
+          head.setAttribute('color', horseColors[i % horseColors.length]);
+          mover.appendChild(head);
+
+          slot.appendChild(mover);
+          this.horsesContainer.appendChild(slot);
+          this.horseMovers.push({ el: mover, phase: i * 0.9 });
+        }
+
+        // 屋根の縁の電球（12個）
+        const roofCount = 12;
+        const roofRadius = 1.49;
+        for (let i = 0; i < roofCount; i++) {
+          const theta = (i / roofCount) * Math.PI * 2;
+          const bulb = document.createElement('a-sphere');
+          bulb.setAttribute('position', `${(Math.cos(theta) * roofRadius).toFixed(3)} 1.82 ${(Math.sin(theta) * roofRadius).toFixed(3)}`);
+          bulb.setAttribute('radius', '0.055');
+          bulb.setAttribute('color', bulbPalette[i % bulbPalette.length]);
+          this.roofLightsContainer.appendChild(bulb);
+          this.roofBulbs.push({ el: bulb, baseColor: bulbPalette[i % bulbPalette.length] });
+        }
+
+        // 土台のライト（8個）
+        const baseCount = 8;
+        const baseRadius = 1.44;
+        for (let i = 0; i < baseCount; i++) {
+          const theta = (i / baseCount) * Math.PI * 2;
+          const bulb = document.createElement('a-sphere');
+          bulb.setAttribute('position', `${(Math.cos(theta) * baseRadius).toFixed(3)} 0.14 ${(Math.sin(theta) * baseRadius).toFixed(3)}`);
+          bulb.setAttribute('radius', '0.05');
+          bulb.setAttribute('color', '#FFF3B0');
+          this.baseLightsContainer.appendChild(bulb);
+          this.baseBulbs.push(bulb);
+        }
+
+        // まわりのキラキラ光の粒（14個）
+        for (let i = 0; i < 14; i++) {
+          const angle = (i / 14) * Math.PI * 2;
+          const dist = 1.85 + (i % 3) * 0.45;
+          const baseY = 0.8 + (i % 4) * 0.55;
+          const sparkle = document.createElement('a-octahedron');
+          sparkle.setAttribute('radius', '0.045');
+          sparkle.setAttribute('color', bulbPalette[i % bulbPalette.length]);
+          sparkle.setAttribute('position', `${(Math.cos(angle) * dist).toFixed(2)} ${baseY.toFixed(2)} ${(-3.5 + Math.sin(angle) * dist).toFixed(2)}`);
+          this.sparklesContainer.appendChild(sparkle);
+          this.sparkles.push({ el: sparkle, baseY, phase: i * 0.7 });
+        }
+
+        const toggle = () => {
+          this.targetSpeed = this.targetSpeed === 0 ? 28 : 0;
+          if (this.core) {
+            this.core.setAttribute('color', this.targetSpeed !== 0 ? '#F4B942' : '#E06D53');
+          }
+        };
+
+        if (this.core) {
+          this.core.addEventListener('click', toggle);
+        }
+      },
+
+      tick: function (time, timeDelta) {
+        if (!this.pivot) return;
+        const dt = Math.min((timeDelta || 16) / 1000, 0.05);
+
+        // なめらかに加減速
+        const lerpRate = 1 - Math.exp(-5 * dt);
+        this.currentSpeed += (this.targetSpeed - this.currentSpeed) * lerpRate;
+        if (Math.abs(this.currentSpeed) < 0.05 && this.targetSpeed === 0) {
+          this.currentSpeed = 0;
+        }
+
+        this.angle = (this.angle + this.currentSpeed * dt) % 360;
+        this.pivot.object3D.rotation.y = THREE.MathUtils.degToRad(this.angle);
+
+        // てっぺんの星はゆっくり回転
+        if (this.topStar) {
+          this.topStar.object3D.rotation.y += dt * 1.4;
+        }
+
+        // 木馬の上下運動
+        if (Math.abs(this.currentSpeed) > 0.5) {
+          this.bobTime += dt * 3.2;
+          for (let i = 0; i < this.horseMovers.length; i++) {
+            const m = this.horseMovers[i];
+            m.el.object3D.position.y = 0.65 + Math.sin(this.bobTime + m.phase) * 0.14;
+          }
+        }
+
+        // 電球のキラキラ点滅（回転中はテンポよく、停止中はやさしい常夜灯）
+        const blinkInterval = Math.abs(this.currentSpeed) > 1 ? 0.18 : 0.7;
+        this.lightTimer += dt;
+        if (this.lightTimer >= blinkInterval) {
+          this.lightTimer = 0;
+          this.roofBulbs.forEach((b, idx) => {
+            const isLit = (idx + this.lightStep) % 3 === 0;
+            b.el.setAttribute('color', isLit ? '#FFFFFF' : b.baseColor);
+            const s = isLit ? 1.35 : 1.0;
+            b.el.setAttribute('scale', `${s} ${s} ${s}`);
+          });
+          this.baseBulbs.forEach((b, idx) => {
+            const isLit = (idx + this.lightStep) % 2 === 0;
+            b.setAttribute('color', isLit ? '#FFFDF0' : '#FFD166');
+          });
+          this.lightStep = (this.lightStep + 1) % 12;
+        }
+
+        // まわりの光の粒をふわふわ＆きらめきさせる
+        const t = (time || 0) * 0.002;
+        for (let i = 0; i < this.sparkles.length; i++) {
+          const sp = this.sparkles[i];
+          sp.el.object3D.position.y = sp.baseY + Math.sin(t + sp.phase) * 0.12;
+          sp.el.object3D.rotation.y += dt * 1.8;
+          const pulse = 0.75 + 0.45 * Math.sin(t * 2.2 + sp.phase);
+          sp.el.setAttribute('scale', `${pulse.toFixed(2)} ${pulse.toFixed(2)} ${pulse.toFixed(2)}`);
+        }
+      }
+    });
+
+    const sceneEl = document.querySelector('a-scene');
+    if (sceneEl.hasLoaded) {
+      sceneEl.setAttribute('carousel-controller', '');
+    } else {
+      sceneEl.addEventListener('loaded', () => sceneEl.setAttribute('carousel-controller', ''));
+    }
+  </script>
+</body>
+</html>
